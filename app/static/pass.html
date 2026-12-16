@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="refresh" content="20">
+<title>MONOLITH Day {{day}} pass</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body>
+<header class="brand">
+  <h1 class="wordmark">MONOLITH</h1>
+  <p class="sub">IEEE TEMS Sairam Chapter &middot; 22&ndash;23 December 2026</p>
+</header>
+<main>
+<div class="card {{state}}">
+  <h2>{{name}}</h2>
+  <p>{{college}}</p>
+  <p><span class="day">Day {{day}} pass</span> &middot; {{date}}</p>
+  <p>{{hall}}, Sri Sairam Engineering College</p>
+  <img src="/qr/{{token}}.png" alt="Entry QR code">
+  <div class="status">{{status}}</div>
+</div>
+</main>
+</body>
+</html>

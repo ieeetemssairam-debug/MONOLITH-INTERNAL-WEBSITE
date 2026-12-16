@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>MONOLITH Organiser</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body>
+<header class="brand">
+  <h1 class="wordmark">MONOLITH</h1>
+  <p class="sub">Organiser desk</p>
+</header>
+<main>
+<input id="key" type="password" placeholder="Admin key">
+<button id="load">Show numbers</button>
+<section class="panel">
+  <table><thead><tr><th>Day</th><th>Passes</th><th>Mailed</th><th>Checked in</th><th>Re-entries</th></tr></thead><tbody id="rows"></tbody></table>
+  <p id="total"></p>
+</section>
+<section class="panel">
+  <h3>Import registrations</h3>
+  <p>Upload the Google Form export (.xlsx). Uploading a newer export adds new people and keeps existing QR codes and check-ins.</p>
+  <input id="file" type="file" accept=".xlsx">
+  <button id="upload">Import</button>
+  <pre id="report"></pre>
+</section>
+<button id="csv">Download attendance CSV</button>
+<button id="mail">Download mail sheet (for Grok or mail merge)</button>
+<button id="qrs" class="alt">Download all QR images (.zip)</button>
+<p><a href="/scan">Open the scanner</a></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+async function call(path, options = {}) {
+  const response = await fetch(path, { ...options, headers: { "X-Key": $("key").value } });
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || "Error " + response.status);
+  return response;
+}
+async function load() {
+  const s = await (await call("/api/stats")).json();
+  $("rows").replaceChildren(...s.days.map(d => {
+    const tr = document.createElement("tr");
+    for (const v of ["Day " + d.day, d.passes, d.emailed, d.checked_in, d.reentries]) {
+      const td = document.createElement("td"); td.textContent = v; tr.append(td);
+    }
+    return tr;
+  }));
+  $("total").textContent = s.participants + " participants";
+}
+$("load").onclick = () => load().catch(e => alert(e.message));
+$("upload").onclick = async () => {
+  const file = $("file").files[0];
+  if (!file) return alert("Choose the .xlsx file first");
+  const form = new FormData(); form.append("file", file);
+  $("report").textContent = "Importing…";
+  try {
+    const r = await (await call("/api/admin/import", { method: "POST", body: form })).json();
+    $("report").textContent = Object.entries(r).map(([k, v]) => `${k.replaceAll("_", " ")}: ${v}`).join("\n");
+    await load();
+  } catch (e) { $("report").textContent = e.message; }
+};
+async function download(path, name) {
+  try {
+    const blob = await (await call(path)).blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    URL.revokeObjectURL(a.href);
+  } catch (e) { alert(e.message); }
+}
+$("csv").onclick = () => download("/api/admin/export.csv", "monolith-attendance.csv");
+$("mail").onclick = () => download("/api/admin/mail-sheet.csv", "monolith-mail-sheet.csv");
+$("qrs").onclick = () => download("/api/admin/qr-codes.zip", "monolith-qr-codes.zip");
+</script>
+</body>
+</html>

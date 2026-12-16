@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07040d">
+<meta name="robots" content="noindex">
+<title>MONOLITH Check-in</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body>
+<header class="brand">
+  <h1 class="wordmark">MONOLITH</h1>
+  <p class="sub">Gate check-in</p>
+  <span id="stats"></span>
+</header>
+<main>
+  <form id="login">
+    <input id="who" placeholder="Your name (volunteer)" required maxlength="60">
+    <input id="pin" type="password" placeholder="Staff PIN" required>
+    <button>Start</button>
+  </form>
+
+  <section id="home" hidden>
+    <div id="reader"></div>
+    <button id="camera">Scan a pass</button>
+    <input id="q" placeholder="No QR? Search name, phone, email or reg no.">
+    <div id="results"></div>
+  </section>
+
+  <section id="result" hidden></section>
+</main>
+
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const store = { get: k => localStorage.getItem(k) || "", set: (k, v) => localStorage.setItem(k, v) };
+let scanner = null;
+
+// built with textContent only, so form answers can never run as HTML
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function button(label, run, cls) {
+  const b = el("button", label, cls);
+  b.onclick = async () => { b.disabled = true; try { await run(); } finally { b.disabled = false; } };
+  return b;
+}
+function show(id) { for (const s of ["login", "home", "result"]) $(s).hidden = s !== id; }
+
+async function api(path, body) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method: body ? "POST" : "GET",
+      headers: { "X-Key": store.get("pin"), "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch { throw new Error("No internet connection. Nothing was saved, try again."); }
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401) show("login");
+  if (!response.ok) throw new Error(data.detail || "Server error " + response.status);
+  return data;
+}
+
+async function refreshStats() {
+  const s = await api("/api/stats");
+  $("stats").textContent = s.days.map(d => `Day ${d.day}: ${d.checked_in}/${d.passes}` + (d.reentries ? ` (+${d.reentries})` : "")).join(" · ");
+}
+async function goHome() {
+  show("home");
+  $("result").replaceChildren();
+  refreshStats().catch(() => {});
+}
+function problem(message) {
+  show("result");
+  $("result").replaceChildren(el("div", message, "banner red"), button("Back", goHome, "alt"));
+}
+const time = iso => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function render(p, justChecked) {
+  show("result");
+  window.scrollTo(0, 0);
+  const box = $("result");
+  let banner;
+  if (justChecked) banner = el("div", `✓ CHECKED IN · Day ${p.day}` + (p.entries > 1 ? ` · entry ${p.entries}` : ""), "banner green");
+  else if (p.checked_in_at) banner = el("div", `ALREADY CHECKED IN\n${time(p.checked_in_at)} by ${p.checked_in_by || "?"}\nEntries: ${p.entries}`, "banner red");
+  else if (!p.is_today) banner = el("div", `DAY ${p.day} PASS · not for today`, "banner amber");
+  else banner = el("div", `VALID · Day ${p.day} pass`, "banner blue");
+  box.replaceChildren(banner, el("h2", p.name));
+  p.flags.forEach(f => box.append(el("div", "⚠ " + f, "flag")));
+
+  if (!p.checked_in_at) {
+    box.append(button(p.is_today ? "CHECK IN" : "Check in anyway", async () => {
+      if (!p.is_today && !confirm(`This is a Day ${p.day} pass. Let them in today?`)) return;
+      try {
+        const r = await api(`/api/pass/${p.token}/checkin`, { by: store.get("who"), force: !p.is_today });
+        render(r, r.result === "checked_in");
+        refreshStats().catch(() => {});
+      } catch (e) { alert(e.message); }
+    }));
+  }
+  if (p.checked_in_at && !justChecked) {
+    box.append(button("Check in again (re-entry)", async () => {
+      try {
+        const r = await api(`/api/pass/${p.token}/checkin`, { by: store.get("who"), again: true, force: true });
+        render(r, true);
+        refreshStats().catch(() => {});
+      } catch (e) { alert(e.message); }
+    }));
+  }
+  box.append(button("Scan next", async () => { await goHome(); startCamera(); }, "alt"));
+
+  const list = el("dl");
+  for (const [label, value] of Object.entries(p.details)) {
+    list.append(el("dt", label));
+    const dd = el("dd");
+    if (/^https:\/\//.test(value)) {
+      const a = el("a", "Open"); a.href = value; a.target = "_blank"; a.rel = "noopener noreferrer"; dd.append(a);
+    } else dd.textContent = value;
+    list.append(dd);
+  }
+  list.append(el("dt", "All passes"), el("dd", p.passes.map(x => `Day ${x.day}${x.checked_in_at ? " ✓" : ""}`).join(", ")));
+  box.append(list);
+
+  if (p.checked_in_at) {
+    box.append(button("Undo this check-in", async () => {
+      if (!confirm("Undo the check-in for " + p.name + "?")) return;
+      try {
+        render(await api(`/api/pass/${p.token}/undo`, { by: store.get("who") }));
+        refreshStats().catch(() => {});
+      } catch (e) { alert(e.message); }
+    }, "alt"));
+  }
+}
+
+async function openPass(token) {
+  try { render(await api("/api/pass/" + encodeURIComponent(token))); }
+  catch (e) { problem(e.message); }
+}
+
+async function stopCamera() {
+  if (!scanner) return;
+  const s = scanner; scanner = null;
+  try { await s.stop(); s.clear(); } catch {}
+}
+async function startCamera() {
+  if (scanner) return;
+  if (!window.Html5Qrcode) return alert("The scanner did not load. Check the internet and reload.");
+  scanner = new Html5Qrcode("reader");
+  let handled = false;
+  try {
+    await scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 240, height: 240 } }, async text => {
+      if (handled) return;
+      handled = true;
+      await stopCamera();
+      navigator.vibrate?.(80);
+      const match = text.match(/\/p\/([A-Za-z0-9_-]+)$/);
+      match ? openPass(match[1]) : problem("This QR is not a MONOLITH pass");
+    });
+  } catch {
+    scanner = null;
+    alert("Could not open the camera. Allow camera access for this site (it needs https).");
+  }
+}
+
+$("login").onsubmit = async event => {
+  event.preventDefault();
+  store.set("who", $("who").value.trim());
+  store.set("pin", $("pin").value);
+  try { await refreshStats(); show("home"); } catch (e) { alert(e.message); }
+};
+$("camera").onclick = () => scanner ? stopCamera() : startCamera();
+
+let timer;
+$("q").oninput = () => {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const q = $("q").value.trim();
+    try {
+      const rows = q.length < 3 ? [] : await api("/api/search?q=" + encodeURIComponent(q));
+      $("results").replaceChildren(...rows.map(r => button(
+        `${r.checked_in_at ? "✓ " : ""}${r.name} · Day ${r.day} · ${r.college || ""}`,
+        async () => { await stopCamera(); await openPass(r.token); }, "alt")));
+    } catch (e) { alert(e.message); }
+  }, 300);
+};
+
+$("who").value = store.get("who");
+if (store.get("pin")) refreshStats().then(() => show("home")).catch(() => {});
+</script>
+</body>
+</html>

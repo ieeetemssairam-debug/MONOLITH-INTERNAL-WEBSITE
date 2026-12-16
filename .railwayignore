@@ -1,0 +1,7 @@
+.env
+*.db
+*.xlsx
+*.csv
+preview/
+__pycache__/
+.env.*
