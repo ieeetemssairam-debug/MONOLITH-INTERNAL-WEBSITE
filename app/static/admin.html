@@ -22,6 +22,12 @@
   <p id="total"></p>
 </section>
 <section class="panel">
+  <h3>Checked in <span id="shown"></span></h3>
+  <input id="filter" placeholder="Filter by name, college, reg no. or volunteer">
+  <select id="day"><option value="">Both days</option><option value="1">Day 1</option><option value="2">Day 2</option></select>
+  <div class="scroll"><table><thead><tr><th>Name</th><th>Day</th><th>Time</th><th>By</th><th>Entries</th></tr></thead><tbody id="list"></tbody></table></div>
+</section>
+<section class="panel">
   <h3>Import registrations</h3>
   <p>Upload the Google Form export (.xlsx). Uploading a newer export adds new people and keeps existing QR codes and check-ins.</p>
   <input id="file" type="file" accept=".xlsx">
@@ -40,7 +46,25 @@ async function call(path, options = {}) {
   if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || "Error " + response.status);
   return response;
 }
+let checked = [];
+function drawList() {
+  const q = $("filter").value.trim().toLowerCase(), day = $("day").value;
+  const rows = checked.filter(r => (!day || String(r.day) === day) &&
+    [r.name, r.college, r.reg_no, r.checked_in_by].join(" ").toLowerCase().includes(q));
+  $("shown").textContent = "(" + rows.length + ")";
+  $("list").replaceChildren(...rows.map(r => {
+    const tr = document.createElement("tr");
+    const at = new Date(r.checked_in_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    for (const v of [r.name, r.day, at, r.checked_in_by || "", r.entries]) {
+      const td = document.createElement("td"); td.textContent = v; tr.append(td);
+    }
+    return tr;
+  }));
+}
+$("filter").oninput = $("day").onchange = drawList;
 async function load() {
+  checked = await (await call("/api/admin/checkins")).json();
+  drawList();
   const s = await (await call("/api/stats")).json();
   $("rows").replaceChildren(...s.days.map(d => {
     const tr = document.createElement("tr");
@@ -51,7 +75,15 @@ async function load() {
   }));
   $("total").textContent = s.participants + " participants";
 }
-$("load").onclick = () => load().catch(e => alert(e.message));
+let timer;
+$("load").onclick = async () => {
+  clearInterval(timer);
+  try {
+    await load();
+    // keep the numbers and list current while the page is open
+    timer = setInterval(() => load().catch(() => {}), 15000);
+  } catch (e) { alert(e.message); }
+};
 $("upload").onclick = async () => {
   const file = $("file").files[0];
   if (!file) return alert("Choose the .xlsx file first");

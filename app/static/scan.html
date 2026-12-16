@@ -160,7 +160,7 @@ async function startCamera() {
       handled = true;
       await stopCamera();
       navigator.vibrate?.(80);
-      const match = text.match(/\/p\/([A-Za-z0-9_-]+)$/);
+      const match = text.match(/^MONOLITH\|([A-Za-z0-9_-]+)$/) || text.match(/\/p\/([A-Za-z0-9_-]+)$/);
       match ? openPass(match[1]) : problem("This QR is not a MONOLITH pass");
     });
   } catch {

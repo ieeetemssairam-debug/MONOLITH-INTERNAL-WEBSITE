@@ -113,7 +113,7 @@ def build(person, sender, to):
 
     body = message.get_payload()[1]
     for p in passes:
-        body.add_related(qr_png(p["url"]), "image", "png", cid=f"<day{p['day']}>",
+        body.add_related(qr_png(f"MONOLITH|{p['token']}"), "image", "png", cid=f"<day{p['day']}>",
                          filename=f"monolith-day{p['day']}-pass.png", disposition="inline")
     return message
 

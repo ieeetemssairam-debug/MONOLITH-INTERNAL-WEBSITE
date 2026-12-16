@@ -93,7 +93,7 @@ def staff_view(conn, row):
 
 def qr_bytes(token):
     buffer = io.BytesIO()
-    qrcode.make(f"{BASE_URL}/p/{token}", box_size=10, border=3).save(buffer, format="PNG")
+    qrcode.make(f"MONOLITH|{token}", box_size=10, border=3).save(buffer, format="PNG")
     return buffer.getvalue()
 
 
@@ -230,6 +230,16 @@ def upload(file: UploadFile = File(...)):
             return import_workbook(c, io.BytesIO(file.file.read()))
     except Exception as error:
         raise HTTPException(400, f"Could not import that file: {error}")
+
+
+@app.get("/api/admin/checkins", dependencies=[Depends(admin)])
+def checkins():
+    """Everyone checked in so far, newest first."""
+    with db.connect() as c:
+        return c.all(
+            f"SELECT p.name, p.college, p.reg_no, s.day, s.checked_in_at, s.checked_in_by, 1 + {REENTRIES} AS entries"
+            " FROM passes s JOIN participants p ON p.id = s.participant_id"
+            " WHERE s.checked_in_at IS NOT NULL ORDER BY s.checked_in_at DESC")
 
 
 @app.get("/api/admin/mail-list", dependencies=[Depends(admin)])
