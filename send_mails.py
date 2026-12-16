@@ -55,35 +55,50 @@ def nice_date(iso):
 
 
 FONT = "font-family:'Instrument Sans',Arial,sans-serif"
+SITE = "https://monolith.sbctems.tech"
+CONTACT = "ieeetems.sairam@gmail.com"
+EVENTS = {1: "Management Summit", 2: "Sprintathon"}
 
 
 def mail_block(day, date, image, link):
     return f"""
-<div style="background:#1e1925;border:1px solid #5f279e;border-radius:20px;margin:18px 0;padding:18px;text-align:center">
-  <div style="color:#b791ef;font-weight:bold;letter-spacing:2px">DAY {day} PASS</div>
-  <div style="color:#aaa3b8;margin:4px 0">{date}</div>
-  <div style="color:#f8f8ff;font-weight:bold;margin-bottom:14px">{HALLS[day]}</div>
-  <div style="background:#ffffff;border-radius:16px;padding:8px;display:inline-block">
+<div style="border-top:1px solid #332a45;padding:18px 0;text-align:center">
+  <div style="color:#b791ef;font-weight:bold;letter-spacing:1px">Day {day} - {date} ({EVENTS[day]})</div>
+  <div style="color:#f8f8ff;margin:4px 0 14px">{HALLS[day]}</div>
+  <div style="background:#ffffff;border-radius:14px;padding:8px;display:inline-block">
     <img src="{image}" width="220" height="220" alt="Day {day} QR code" style="display:block"></div>
-  <div style="margin-top:14px"><a href="{link}" style="color:#b791ef">Open this pass online</a></div>
+  <div style="margin-top:12px"><a href="{link}" style="color:#b791ef">Open this pass online</a></div>
 </div>"""
 
 
-def mail_html(name, days, info, venue, blocks):
+def mail_html(ticket_type, name, email, phone, college, venue, blocks):
+    rows = "".join(
+        f'<tr><td style="padding:4px 14px 4px 0;color:#aaa3b8;vertical-align:top">{label}</td>'
+        f'<td style="padding:4px 0;color:#f8f8ff;word-break:break-word">{value}</td></tr>'
+        for label, value in (("Ticket Type", ticket_type), ("Name", name), ("Email", email),
+                             ("Phone", phone), ("College", college)))
     return f"""<html><body style="margin:0;background:#07040d;{FONT}">
 <div style="background:#07040d;color:#f8f8ff;padding:24px 12px">
-<div style="max-width:480px;margin:auto">
-  <div style="text-align:center;padding-bottom:8px">
-    <div style="font-size:42px;font-weight:900;letter-spacing:-2px;color:#b791ef">MONOLITH</div>
-    <div style="font-size:11px;letter-spacing:3px;color:#aaa3b8">IEEE TEMS SAIRAM CHAPTER</div>
+<div style="max-width:480px;margin:auto;background:#1e1925;border:1px solid #5f279e;border-radius:20px;padding:22px">
+  <div style="text-align:center">
+    <div style="font-size:40px;font-weight:900;letter-spacing:-2px;color:#b791ef">MONOLITH 2026</div>
+    <div style="color:#aaa3b8">IEEE TEMS Sairam Chapter</div>
+    <div style="margin-top:4px"><a href="{SITE}" style="color:#b791ef">{SITE}</a></div>
   </div>
-  <p>Hi <b>{name}</b>,</p>
-  <p>Your participation is <b>confirmed</b> for <b>{days}</b>.<br><span style="color:#aaa3b8">{info}</span></p>
-  <p>Venue: {venue}</p>
-  {blocks}
-  <p style="color:#aaa3b8">Show the QR code for that day at the entrance and carry your college ID.
-     Please do not share it.</p>
-  <p>Team MONOLITH</p>
+  <p>Hi <b>{name}</b>, your participation is <b>confirmed</b>.</p>
+  <h3 style="margin:18px 0 6px;color:#f8f8ff">Ticket Details</h3>
+  <table style="border-collapse:collapse;font-size:14px">{rows}</table>
+  <div style="margin-top:16px">{blocks}</div>
+  <div style="border-top:1px solid #332a45;padding-top:12px;font-size:14px;color:#aaa3b8">
+    <b style="color:#f8f8ff">Notes</b>
+    <ul style="padding-left:18px;margin:8px 0">
+      <li>Venue: {venue}</li>
+      <li>Show the QR code of that day at the entrance and carry your college ID</li>
+      <li>Do not share your QR code</li>
+      <li>Event details: <a href="{SITE}" style="color:#b791ef">{SITE}</a></li>
+    </ul>
+    <p>For any queries or assistance<br>IEEE TEMS Sairam Chapter<br>{CONTACT}</p>
+  </div>
 </div></div></body></html>"""
 
 
@@ -107,9 +122,9 @@ def build(person, sender, to):
 
     blocks = "".join(mail_block(p["day"], nice_date(p["date"]), f"cid:day{p['day']}", html.escape(p["url"]))
                      for p in passes)
-    info = " &middot; ".join(html.escape(v) for v in (person.get("college"), person.get("reg_no")) if v)
-    message.add_alternative(mail_html(html.escape(person["name"]), days, info, html.escape(venue), blocks),
-                            subtype="html")
+    ticket = "Both Days Pass" if len(passes) > 1 else f"Day {passes[0]['day']} Pass"
+    fields = [html.escape(person.get(k) or "-") for k in ("name", "email", "phone", "college")]
+    message.add_alternative(mail_html(ticket, *fields, html.escape(venue), blocks), subtype="html")
 
     body = message.get_payload()[1]
     for p in passes:

@@ -101,6 +101,10 @@ def qr_file(email, day):
     return re.sub(r"[^a-z0-9@._+-]", "_", email) + f"_day{day}.png"
 
 
+def ticket_type(days):
+    return "Both Days Pass" if len(days) > 1 else f"Day {min(days)} Pass"
+
+
 # ---------- public ----------
 @app.get("/")
 def home():
@@ -247,12 +251,12 @@ def mail_list():
     """Everything send_mails.py needs, one entry per participant."""
     with db.connect() as c:
         rows = c.all(
-            "SELECT p.id, p.name, p.email, p.college, p.reg_no, p.payment_listed, s.day, s.token, s.emailed_at"
+            "SELECT p.id, p.name, p.email, p.phone, p.college, p.reg_no, p.payment_listed, s.day, s.token, s.emailed_at"
             " FROM participants p JOIN passes s ON s.participant_id = p.id ORDER BY p.id, s.day")
     people = {}
     for r in rows:
         person = people.setdefault(r["id"], {k: r[k] for k in
-                                             ("id", "name", "email", "college", "reg_no", "payment_listed")}
+                                             ("id", "name", "email", "phone", "college", "reg_no", "payment_listed")}
                                    | {"passes": []})
         person["passes"].append({"day": r["day"], "token": r["token"], "emailed_at": r["emailed_at"],
                                  "url": f"{BASE_URL}/p/{r['token']}", "date": EVENT_DATES[r["day"]]})
@@ -300,14 +304,15 @@ def mail_sheet():
     writer = csv.writer(out)
     writer.writerow(["name", "email", "days", "college", "register_no",
                      "day1_pass_link", "day1_qr_image", "day2_pass_link", "day2_qr_image",
-                     "day1_qr_file", "day2_qr_file"])
+                     "day1_qr_file", "day2_qr_file", "phone", "ticket_type"])
     for person in mail_list():
         if not EMAIL_RE.match(person["email"]):
             continue
         links = {p["day"]: [p["url"], f"{BASE_URL}/qr/{p['token']}.png"] for p in person["passes"]}
         row = [person["name"], person["email"], " & ".join(f"Day {d}" for d in sorted(links)),
                person["college"], person["reg_no"], *links.get(1, ["", ""]), *links.get(2, ["", ""]),
-               *(qr_file(person["email"], d) if d in links else "" for d in (1, 2))]
+               *(qr_file(person["email"], d) if d in links else "" for d in (1, 2)),
+               person["phone"], ticket_type(links)]
         writer.writerow([safe_cell(v) for v in row])
     return Response(out.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": "attachment; filename=monolith-mail-sheet.csv"})
