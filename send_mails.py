@@ -7,7 +7,6 @@ Railway blocks outgoing mail on its free and hobby plans, so the mails go out fr
     python send_mails.py --send                 mail everyone who has not been mailed yet
 """
 import argparse
-import html
 import io
 import os
 import re
@@ -54,82 +53,60 @@ def nice_date(iso):
     return datetime.fromisoformat(iso).strftime("%A, %d %B %Y")
 
 
-FONT = "font-family:'Instrument Sans',Arial,sans-serif"
 SITE = "https://monolith.sbctems.tech"
 CONTACT = "ieeetems.sairam@gmail.com"
 EVENTS = {1: "Management Summit", 2: "Sprintathon"}
+DATES = {1: "December 22nd", 2: "December 23rd"}
 
 
-def mail_block(day, date, image, link):
-    return f"""
-<div style="border-top:1px solid #332a45;padding:18px 0;text-align:center">
-  <div style="color:#b791ef;font-weight:bold;letter-spacing:1px">Day {day} - {date} ({EVENTS[day]})</div>
-  <div style="color:#f8f8ff;margin:4px 0 14px">{HALLS[day]}</div>
-  <div style="background:#ffffff;border-radius:14px;padding:8px;display:inline-block">
-    <img src="{image}" width="220" height="220" alt="Day {day} QR code" style="display:block"></div>
-  <div style="margin-top:12px"><a href="{link}" style="color:#b791ef">Open this pass online</a></div>
-</div>"""
+def day_line(day):
+    return f"Day {day} - {DATES[day]} ({EVENTS[day]}), {HALLS[day]}"
 
 
-def mail_html(ticket_type, name, email, phone, college, venue, blocks):
-    rows = "".join(
-        f'<tr><td style="padding:4px 14px 4px 0;color:#aaa3b8;vertical-align:top">{label}</td>'
-        f'<td style="padding:4px 0;color:#f8f8ff;word-break:break-word">{value}</td></tr>'
-        for label, value in (("Ticket Type", ticket_type), ("Name", name), ("Email", email),
-                             ("Phone", phone), ("College", college)))
-    return f"""<html><body style="margin:0;background:#07040d;{FONT}">
-<div style="background:#07040d;color:#f8f8ff;padding:24px 12px">
-<div style="max-width:480px;margin:auto;background:#1e1925;border:1px solid #5f279e;border-radius:20px;padding:22px">
-  <div style="text-align:center">
-    <div style="font-size:40px;font-weight:900;letter-spacing:-2px;color:#b791ef">MONOLITH 2026</div>
-    <div style="color:#aaa3b8">IEEE TEMS Sairam Chapter</div>
-    <div style="margin-top:4px"><a href="{SITE}" style="color:#b791ef">{SITE}</a></div>
-  </div>
-  <p>Hi <b>{name}</b>, your participation is <b>confirmed</b>.</p>
-  <h3 style="margin:18px 0 6px;color:#f8f8ff">Ticket Details</h3>
-  <table style="border-collapse:collapse;font-size:14px">{rows}</table>
-  <div style="margin-top:16px">{blocks}</div>
-  <div style="border-top:1px solid #332a45;padding-top:12px;font-size:14px;color:#aaa3b8">
-    <b style="color:#f8f8ff">Notes</b>
-    <ul style="padding-left:18px;margin:8px 0">
-      <li>Venue: {venue}</li>
-      <li>Show the QR code of that day at the entrance and carry your college ID</li>
-      <li>Do not share your QR code</li>
-      <li>Event details: <a href="{SITE}" style="color:#b791ef">{SITE}</a></li>
-    </ul>
-    <p>For any queries or assistance<br>IEEE TEMS Sairam Chapter<br>{CONTACT}</p>
-  </div>
-</div></div></body></html>"""
+def mail_text(ticket_type, name, email, phone, college, venue, day_lines):
+    return f"""MONOLITH 2026
+IEEE TEMS Sairam Chapter
+{SITE}
+
+Ticket Details
+----------------------------------------
+Ticket Type: {ticket_type}
+Name: {name}
+Email: {email}
+Phone: {phone}
+College: {college}
+
+Notes
+----------------------------------------
+* This pass is valid for:
+{day_lines}
+  Venue: {venue}
+* Your QR code is attached. Show the QR of that day at the entrance and carry your college ID.
+* Do not share your QR code.
+* For event details, please check out the site: {SITE}
+
+For any queries or assistance
+----------------------------------------
+IEEE TEMS Sairam Chapter
+{CONTACT}
+"""
 
 
 def build(person, sender, to):
     venue = os.environ.get("VENUE", "Sri Sairam Engineering College, Chennai")
     passes = person["passes"]
     days = " & ".join(f"Day {p['day']}" for p in passes)
-    noun = "passes" if len(passes) > 1 else "pass"
+    ticket = "Both Days Pass" if len(passes) > 1 else f"Day {passes[0]['day']} Pass"
 
     message = EmailMessage()
-    message["Subject"] = f"MONOLITH: your {days} {noun}, participation confirmed"
+    message["Subject"] = f"MONOLITH: your {days} pass, participation confirmed"
     message["From"] = formataddr((os.environ.get("FROM_NAME", "MONOLITH | IEEE TEMS Sairam"), sender))
     message["To"] = to
-
-    plain = [f"Hi {person['name']},", "",
-             f"Your participation in MONOLITH is confirmed for {days}.", f"Venue: {venue}", ""]
-    plain += [f"Day {p['day']} ({nice_date(p['date'])}, {HALLS[p['day']]}): {p['url']}" for p in passes]
-    plain += ["", "Show the QR code for that day at the entrance. Each QR admits one person once.",
-              "Do not share it.", "", "Team MONOLITH"]
-    message.set_content("\n".join(plain))
-
-    blocks = "".join(mail_block(p["day"], nice_date(p["date"]), f"cid:day{p['day']}", html.escape(p["url"]))
-                     for p in passes)
-    ticket = "Both Days Pass" if len(passes) > 1 else f"Day {passes[0]['day']} Pass"
-    fields = [html.escape(person.get(k) or "-") for k in ("name", "email", "phone", "college")]
-    message.add_alternative(mail_html(ticket, *fields, html.escape(venue), blocks), subtype="html")
-
-    body = message.get_payload()[1]
+    fields = [person.get(k) or "-" for k in ("name", "email", "phone", "college")]
+    message.set_content(mail_text(ticket, *fields, venue, "\n".join("  " + day_line(p["day"]) for p in passes)))
     for p in passes:
-        body.add_related(qr_png(f"MONOLITH|{p['token']}"), "image", "png", cid=f"<day{p['day']}>",
-                         filename=f"monolith-day{p['day']}-pass.png", disposition="inline")
+        message.add_attachment(qr_png(f"MONOLITH|{p['token']}"), maintype="image", subtype="png",
+                               filename=f"monolith-day{p['day']}-qr.png")
     return message
 
 
