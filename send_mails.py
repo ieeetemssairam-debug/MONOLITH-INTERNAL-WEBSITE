@@ -7,6 +7,7 @@ Railway blocks outgoing mail on its free and hobby plans, so the mails go out fr
     python send_mails.py --send                 mail everyone who has not been mailed yet
 """
 import argparse
+import html
 import io
 import os
 import re
@@ -92,6 +93,33 @@ IEEE TEMS Sairam Chapter
 """
 
 
+def day_html(day):
+    return f"<br><b>{day_line(day)}</b>"
+
+
+def mail_html(ticket_type, name, email, phone, college, venue, day_rows):
+    heading = ('<h3 style="font-size:18px;margin:36px 0 0;padding-bottom:12px;'
+               'border-bottom:1px solid #cccccc">')
+    fields = "".join(f'<p style="margin:18px 0"><b>{label}:</b> {value}</p>' for label, value in (
+        ("Ticket Type", ticket_type), ("Name", name), ("Email", email), ("Phone", phone), ("College", college)))
+    return f"""<html><body style="margin:0;padding:0;background:#ffffff">
+<div style="max-width:720px;margin:auto;padding:16px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#222222">
+<h1 style="text-align:center;font-size:30px;margin:0">MONOLITH 2026</h1>
+<h2 style="text-align:center;font-size:22px;color:#555555;margin:4px 0 16px">IEEE TEMS Sairam Chapter</h2>
+<p style="text-align:center;margin:0"><a href="{SITE}">{SITE}</a></p>
+{heading}Ticket Details</h3>
+{fields}
+{heading}Notes</h3>
+<ul style="padding-left:24px">
+<li>This pass is valid for:{day_rows}<br>Venue: {venue}</li>
+<li style="margin-top:14px">Your QR code is attached. Show the QR of that day at the entrance and carry your college ID. Do not share it.</li>
+<li style="margin-top:14px">For event details, please check out the site<br><a href="{SITE}">{SITE}</a></li>
+</ul>
+{heading}For any queries or assistance</h3>
+<p><b>IEEE TEMS Sairam Chapter</b><br>&#128231; <a href="mailto:{CONTACT}">{CONTACT}</a></p>
+</div></body></html>"""
+
+
 def build(person, sender, to):
     venue = os.environ.get("VENUE", "Sri Sairam Engineering College, Chennai")
     passes = person["passes"]
@@ -104,6 +132,8 @@ def build(person, sender, to):
     message["To"] = to
     fields = [person.get(k) or "-" for k in ("name", "email", "phone", "college")]
     message.set_content(mail_text(ticket, *fields, venue, "\n".join("  " + day_line(p["day"]) for p in passes)))
+    message.add_alternative(mail_html(ticket, *(html.escape(v) for v in fields), html.escape(venue),
+                                      "".join(day_html(p["day"]) for p in passes)), subtype="html")
     for p in passes:
         message.add_attachment(qr_png(f"MONOLITH|{p['token']}"), maintype="image", subtype="png",
                                filename=f"monolith-day{p['day']}-qr.png")
